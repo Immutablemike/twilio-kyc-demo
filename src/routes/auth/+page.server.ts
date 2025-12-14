@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { type Provider } from '@supabase/supabase-js'
 import { getFormData } from '$lib/server/event.js'
+import { startPhoneVerification, verifyPhoneNumber } from '$lib/server/twilio.js'
 
 export const load = async ({ locals: { getSession } }) => {
   const session = await getSession()
@@ -154,5 +155,53 @@ export const actions = {
 
     if (error)
       return fail(error.status ?? 400, { error: error.message, verify: true, phone })
+  },
+  kyc_verify_phone: async () => {
+    const { phone } = await getFormData('phone')
+
+    if (!phone) {
+      return fail(400, { error: 'Please enter a phone number.' })
+    }
+
+    const result = await startPhoneVerification(phone)
+
+    if (!result.success) {
+      return fail(400, {
+        error: result.error || 'Failed to start phone verification',
+        phone
+      })
+    }
+
+    return {
+      message: `Verification code sent to ${phone}. Please check your SMS.`,
+      verify_kyc: true,
+      phone
+    }
+  },
+  kyc_confirm_phone: async () => {
+    const { phone, code } = await getFormData('phone', 'code')
+
+    if (!phone || !code) {
+      return fail(400, {
+        error: 'Phone number and verification code are required.',
+        verify_kyc: true,
+        phone
+      })
+    }
+
+    const result = await verifyPhoneNumber(phone, code)
+
+    if (!result.success) {
+      return fail(400, {
+        error: result.error || 'Verification failed. Please try again.',
+        verify_kyc: true,
+        phone
+      })
+    }
+
+    return {
+      message: `✅ Phone number ${phone} verified successfully! Your KYC verification is complete.`,
+      verify_kyc: false
+    }
   }
 }
